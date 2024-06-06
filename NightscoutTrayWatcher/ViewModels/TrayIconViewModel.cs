@@ -108,7 +108,16 @@ namespace NightscoutTrayWatcher.ViewModels
 
             if (!string.IsNullOrEmpty(settings?.NightscoutUrl))
             {
-                _connector = new NightscoutRestApiV1Client(settings.NightscoutUrl, settings.NightscoutAuthenticationType, settings.NightscoutApiKey);
+                switch (settings.ApiVersion)
+                {
+                    case "1":
+                        _connector = new NightscoutRestApiV1Client(settings.NightscoutUrl, settings.NightscoutAuthenticationType, settings.NightscoutApiKey);
+                        break;
+                    case "3":
+                    default:
+                        _connector = new NightscoutRestApiV3Client(settings.NightscoutUrl, settings.NightscoutApiKey);
+                        break;
+                }
             }
 
             _webBrowserLoaded = false;

@@ -4,8 +4,11 @@ using System.Text.Json.Serialization;
 
 namespace NightscoutClientDotNet.Models
 {
-    public class Entry
+    public abstract class Entry
     {
+        protected ulong _epoch;
+
+
         [JsonPropertyName("_id")]
         public string Id { get; set; }
 
@@ -19,14 +22,10 @@ namespace NightscoutClientDotNet.Models
         public DateTime DateTime { get; set; }
 
         [JsonPropertyName("dateString")]
-        public string DateString
-        {
-            get { return this.DateTime.ToString("yyyy-MM-ddTHH\\:mm\\:ss.fffzzz"); }
-            set { this.DateTime = DateTime.Parse(value); }
-        }
+        public virtual string DateString { get; set; }
 
         [JsonPropertyName("date")]
-        public ulong Epoch { get; set; }
+        public virtual ulong Epoch { get; set; }
 
         [JsonPropertyName("sgv")]
         public double Sgv { get; set; }
@@ -58,6 +57,9 @@ namespace NightscoutClientDotNet.Models
             get { return this.SystemTime.ToString("yyyy-MM-ddTHH\\:mm\\:ss.fffzzz"); }
             set { this.SystemTime = DateTime.Parse(value); }
         }
+
+        [JsonPropertyName("utcOffset")]
+        public int UtcOffset { get; set; }
 
         public string Arrow
         {
@@ -97,6 +99,7 @@ namespace NightscoutClientDotNet.Models
             }
         }
 
+        public int MinutesAgo { get { return (int)(System.DateTime.Now - (this.DateTime + TimeSpan.FromMinutes(UtcOffset))).TotalMinutes; } }
 
         public Entry()
         {
@@ -109,7 +112,7 @@ namespace NightscoutClientDotNet.Models
 
         public override string ToString()
         {
-            return String.Format("{0} {1} ({2} mg/dl, {3} min. ago)", Sgv.ToString(CultureInfo.InvariantCulture), Arrow, System.Math.Round(Delta, 1), (System.DateTime.Now - DateTime).Minutes.ToString(CultureInfo.InvariantCulture));
+            return String.Format("{0} {1} ({2} mg/dl, {3} min. ago)", Sgv.ToString(CultureInfo.InvariantCulture), Arrow, System.Math.Round(Delta, 1), this.MinutesAgo.ToString(CultureInfo.InvariantCulture));
         }
     }
 }

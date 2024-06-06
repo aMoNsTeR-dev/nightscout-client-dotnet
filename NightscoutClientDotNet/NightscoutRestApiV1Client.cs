@@ -39,8 +39,8 @@ namespace NightscoutClientDotNet
                 queryString = $"?{query}{countString}";
             }
 
-            RestResponse<IEnumerable<Entry>> response = await _client.ExecuteAsync<IEnumerable<Entry>>(this.BuildRequest($"entries{queryString}", Method.Get));
-            return (response.IsSuccessful && response.Data != null) ? response.Data : new List<Entry>();
+            RestResponse<IEnumerable<EntryV1>> response = await _client.ExecuteAsync<IEnumerable<EntryV1>>(this.BuildRequest($"entries{queryString}", Method.Get));
+            return (response.IsSuccessful && response.Data != null) ? response.Data : new List<EntryV1>();
         }
 
         private bool RemoteCertificateValidationCallback(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors sslPolicyErrors)

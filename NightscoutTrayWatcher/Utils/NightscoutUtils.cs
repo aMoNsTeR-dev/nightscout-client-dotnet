@@ -91,7 +91,7 @@ namespace NightscoutTrayWatcher.Utils
             string arrow = entry.Arrow;
 
             System.Drawing.FontStyle fontStyle = System.Drawing.FontStyle.Regular;
-            if ((System.DateTime.Now - entry.DateTime).Minutes > 10)
+            if (entry.MinutesAgo > 10)
             {
                 fontStyle = System.Drawing.FontStyle.Strikeout;
             }
