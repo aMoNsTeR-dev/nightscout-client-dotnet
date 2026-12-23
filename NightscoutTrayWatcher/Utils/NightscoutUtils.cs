@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace NightscoutTrayWatcher.Utils
@@ -17,10 +18,6 @@ namespace NightscoutTrayWatcher.Utils
 
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool DestroyIcon(IntPtr hIcon);
 
         public static Icon CreateIconFromEntry(Entry entry, Settings settings)
         {
@@ -46,7 +43,7 @@ namespace NightscoutTrayWatcher.Utils
                     new RectangleF(0f, 0f, DesignSize, 18f),
                     maxEmSize: 22f,
                     minEmSize: 11f,
-                    fontStyle: FontStyle.Bold,
+                    fontStyle: FontStyle.Regular,
                     strikeout: isStale);
 
                 DrawTrendArrow(graphics, entry.TrendDirection, textColor);
@@ -180,19 +177,19 @@ namespace NightscoutTrayWatcher.Utils
             switch (direction)
             {
                 case TrendDirection.Flat:
-                    DrawVectorArrow(graphics, new PointF(5f, 25f), new PointF(26f, 25f), color, 3.0f, 8.0f, 10.0f);
+                    DrawCenteredVectorArrow(graphics, new PointF(5f, 25f), new PointF(26f, 25f), color, 3.0f, 8.0f, 10.0f);
                     break;
                 case TrendDirection.FortyFiveUp:
-                    DrawVectorArrow(graphics, new PointF(9f, 30f), new PointF(23f, 20f), color, 3.0f, 7.5f, 9.5f);
+                    DrawCenteredVectorArrow(graphics, new PointF(9f, 30f), new PointF(23f, 20f), color, 3.0f, 7.5f, 9.5f);
                     break;
                 case TrendDirection.FortyFiveDown:
-                    DrawVectorArrow(graphics, new PointF(9f, 20f), new PointF(23f, 30f), color, 3.0f, 7.5f, 9.5f);
+                    DrawCenteredVectorArrow(graphics, new PointF(9f, 20f), new PointF(23f, 30f), color, 3.0f, 7.5f, 9.5f);
                     break;
                 case TrendDirection.SingleUp:
-                    DrawVectorArrow(graphics, new PointF(16f, 31f), new PointF(16f, 19f), color, 3.0f, 7.0f, 10.0f);
+                    DrawCenteredVectorArrow(graphics, new PointF(16f, 31f), new PointF(16f, 19f), color, 3.0f, 7.0f, 10.0f);
                     break;
                 case TrendDirection.SingleDown:
-                    DrawVectorArrow(graphics, new PointF(16f, 19f), new PointF(16f, 31f), color, 3.0f, 7.0f, 10.0f);
+                    DrawCenteredVectorArrow(graphics, new PointF(16f, 19f), new PointF(16f, 31f), color, 3.0f, 7.0f, 10.0f);
                     break;
                 case TrendDirection.DoubleUp:
                     DrawVectorArrow(graphics, new PointF(10f, 31f), new PointF(10f, 19f), color, 2.5f, 6.5f, 8.5f);
@@ -209,6 +206,47 @@ namespace NightscoutTrayWatcher.Utils
                     DrawCenteredVectorText(graphics, "!", color, new RectangleF(0f, 18f, DesignSize, 14f), 14f, 10f, FontStyle.Bold, false);
                     break;
             }
+        }
+
+        private static void DrawCenteredVectorArrow(
+            Graphics graphics,
+            PointF start,
+            PointF end,
+            Color color,
+            float shaftWidth,
+            float headLength,
+            float headWidth)
+        {
+            float dx = end.X - start.X;
+            float dy = end.Y - start.Y;
+            float length = MathF.Sqrt((dx * dx) + (dy * dy));
+            if (length <= 0.001f)
+            {
+                return;
+            }
+
+            float ux = dx / length;
+            float uy = dy / length;
+            float px = -uy;
+            float py = ux;
+
+            var baseCenter = new PointF(end.X - (ux * headLength), end.Y - (uy * headLength));
+            var leftCorner = new PointF(baseCenter.X + (px * headWidth * 0.5f), baseCenter.Y + (py * headWidth * 0.5f));
+            var rightCorner = new PointF(baseCenter.X - (px * headWidth * 0.5f), baseCenter.Y - (py * headWidth * 0.5f));
+
+            float halfShaft = shaftWidth * 0.5f;
+            float minX = MathF.Min(MathF.Min(start.X - halfShaft, end.X), MathF.Min(leftCorner.X, rightCorner.X));
+            float maxX = MathF.Max(MathF.Max(start.X + halfShaft, end.X), MathF.Max(leftCorner.X, rightCorner.X));
+            float shiftX = (DesignSize * 0.5f) - ((minX + maxX) * 0.5f);
+
+            DrawVectorArrow(
+                graphics,
+                new PointF(start.X + shiftX, start.Y),
+                new PointF(end.X + shiftX, end.Y),
+                color,
+                shaftWidth,
+                headLength,
+                headWidth);
         }
 
         private static void DrawVectorArrow(
@@ -271,16 +309,67 @@ namespace NightscoutTrayWatcher.Utils
 
         private static Icon BitmapToIcon(Bitmap bitmap)
         {
-            IntPtr hIcon = bitmap.GetHicon();
+            int width = bitmap.Width;
+            int height = bitmap.Height;
+            int andRowBytes = ((width + 31) / 32) * 4;
+            int xorSize = width * height * 4;
+            int andSize = andRowBytes * height;
+            int imageSize = 40 + xorSize + andSize;
+
+            using var ms = new MemoryStream(22 + imageSize);
+            using var writer = new BinaryWriter(ms);
+
+            // ICONDIR
+            writer.Write((ushort)0); // Reserved
+            writer.Write((ushort)1); // Type: icon
+            writer.Write((ushort)1); // Count
+
+            // ICONDIRENTRY
+            writer.Write((byte)(width >= 256 ? 0 : width));
+            writer.Write((byte)(height >= 256 ? 0 : height));
+            writer.Write((byte)0);     // ColorCount
+            writer.Write((byte)0);     // Reserved
+            writer.Write((ushort)1);   // Planes
+            writer.Write((ushort)32);  // BitCount
+            writer.Write((uint)imageSize);
+            writer.Write((uint)22);    // ImageOffset
+
+            // BITMAPINFOHEADER
+            writer.Write((uint)40);         // biSize
+            writer.Write(width);            // biWidth
+            writer.Write(height * 2);       // biHeight (XOR + AND)
+            writer.Write((ushort)1);        // biPlanes
+            writer.Write((ushort)32);       // biBitCount
+            writer.Write((uint)0);          // biCompression (BI_RGB)
+            writer.Write((uint)(xorSize + andSize));
+            writer.Write(0);                // biXPelsPerMeter
+            writer.Write(0);                // biYPelsPerMeter
+            writer.Write((uint)0);          // biClrUsed
+            writer.Write((uint)0);          // biClrImportant
+
+            // XOR mask (bottom-up 32bpp BGRA)
+            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
-                using Icon temp = Icon.FromHandle(hIcon);
-                return (Icon)temp.Clone();
+                byte[] row = new byte[width * 4];
+                for (int y = height - 1; y >= 0; y--)
+                {
+                    IntPtr rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
+                    Marshal.Copy(rowPtr, row, 0, row.Length);
+                    writer.Write(row);
+                }
             }
             finally
             {
-                DestroyIcon(hIcon);
+                bitmap.UnlockBits(data);
             }
+
+            // AND mask (zeroed: full 8-bit alpha comes from the 32bpp XOR mask)
+            writer.Write(new byte[andSize]);
+
+            writer.Flush();
+            ms.Position = 0;
+            return new Icon(ms);
         }
     }
 }
