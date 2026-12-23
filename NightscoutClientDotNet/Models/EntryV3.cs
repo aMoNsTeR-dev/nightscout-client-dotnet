@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace NightscoutClientDotNet.Models
@@ -6,16 +7,31 @@ namespace NightscoutClientDotNet.Models
     public class EntryV3 : Entry
     {
         [JsonPropertyName("dateString")]
-        public override string DateString { get; set; }
+        public override string DateString
+        {
+            get => _dateString;
+            set
+            {
+                _dateString = value ?? string.Empty;
+                if (_epoch == 0 && DateTimeOffset.TryParse(_dateString, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed))
+                {
+                    DateTime = parsed.UtcDateTime;
+                    _epoch = (ulong)parsed.ToUnixTimeMilliseconds();
+                }
+            }
+        }
 
         [JsonPropertyName("date")]
         public override ulong Epoch
         {
-            get {  return _epoch; }
-            set 
-            { 
+            get => _epoch;
+            set
+            {
                 _epoch = value;
-                this.DateTime = DateTimeOffset.FromUnixTimeMilliseconds((long)value).DateTime; 
+                if (value > 0)
+                {
+                    DateTime = DateTimeOffset.FromUnixTimeMilliseconds((long)value).UtcDateTime;
+                }
             }
         }
     }

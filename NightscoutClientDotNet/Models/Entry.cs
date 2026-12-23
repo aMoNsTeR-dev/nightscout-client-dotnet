@@ -1,4 +1,5 @@
-﻿using System;
+using NightscoutClientDotNet.Models.Enums;
+using System;
 using System.Globalization;
 using System.Text.Json.Serialization;
 
@@ -7,25 +8,60 @@ namespace NightscoutClientDotNet.Models
     public abstract class Entry
     {
         protected ulong _epoch;
-
+        protected string _dateString = string.Empty;
 
         [JsonPropertyName("_id")]
-        public string Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         [JsonPropertyName("device")]
-        public string Device { get; set; }
+        public string Device { get; set; } = string.Empty;
 
         [JsonPropertyName("type")]
-        public string Type { get; set; }
+        public string Type { get; set; } = string.Empty;
 
         [JsonIgnore]
         public DateTime DateTime { get; set; }
 
+        [JsonIgnore]
+        public DateTimeOffset TimestampUtc
+        {
+            get
+            {
+                if (_epoch > 0)
+                {
+                    return DateTimeOffset.FromUnixTimeMilliseconds((long)_epoch);
+                }
+
+                if (!string.IsNullOrEmpty(_dateString) &&
+                    DateTimeOffset.TryParse(_dateString, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed))
+                {
+                    return parsed;
+                }
+
+                if (DateTime != default)
+                {
+                    return DateTime.Kind == DateTimeKind.Utc
+                        ? new DateTimeOffset(DateTime, TimeSpan.Zero)
+                        : new DateTimeOffset(DateTime).ToUniversalTime();
+                }
+
+                return DateTimeOffset.MinValue;
+            }
+        }
+
         [JsonPropertyName("dateString")]
-        public virtual string DateString { get; set; }
+        public virtual string DateString
+        {
+            get => _dateString;
+            set => _dateString = value ?? string.Empty;
+        }
 
         [JsonPropertyName("date")]
-        public virtual ulong Epoch { get; set; }
+        public virtual ulong Epoch
+        {
+            get => _epoch;
+            set => _epoch = value;
+        }
 
         [JsonPropertyName("sgv")]
         public double Sgv { get; set; }
@@ -34,7 +70,7 @@ namespace NightscoutClientDotNet.Models
         public double Delta { get; set; }
 
         [JsonPropertyName("direction")]
-        public string Direction { get; set; }
+        public string Direction { get; set; } = string.Empty;
 
         [JsonPropertyName("filtered")]
         public double Filtered { get; set; }
@@ -54,65 +90,64 @@ namespace NightscoutClientDotNet.Models
         [JsonPropertyName("sysTime")]
         public string SysTime
         {
-            get { return this.SystemTime.ToString("yyyy-MM-ddTHH\\:mm\\:ss.fffzzz"); }
-            set { this.SystemTime = DateTime.Parse(value); }
+            get => SystemTime.ToString("yyyy-MM-ddTHH\\:mm\\:ss.fffzzz", CultureInfo.InvariantCulture);
+            set
+            {
+                if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed))
+                {
+                    SystemTime = parsed.UtcDateTime;
+                }
+            }
         }
 
         [JsonPropertyName("utcOffset")]
         public int UtcOffset { get; set; }
 
-        public string Arrow
+        [JsonIgnore]
+        public TrendDirection TrendDirection => TrendDirectionExtensions.Parse(Direction);
+
+        [JsonIgnore]
+        public string Arrow => TrendDirection.ToArrow();
+
+        [JsonIgnore]
+        public int MinutesAgo
         {
             get
             {
-                string arrow = "";
-
-                switch (Direction)
+                DateTimeOffset timestampUtc = TimestampUtc;
+                if (timestampUtc == DateTimeOffset.MinValue)
                 {
-                    case "Flat":
-                        arrow = "→";
-                        break;
-                    case "FortyFiveUp":
-                        arrow = "↗";
-                        break;
-                    case "FortyFiveDown":
-                        arrow = "↘";
-                        break;
-                    case "SingleUp":
-                        arrow = "↑";
-                        break;
-                    case "SingleDown":
-                        arrow = "↓";
-                        break;
-                    case "DoubleUp":
-                        arrow = "⇈";
-                        break;
-                    case "DoubleDown":
-                        arrow = "⇊";
-                        break;
-                    default:
-                        arrow = "";
-                        break;
+                    return 0;
                 }
 
-                return arrow;
+                return (int)(DateTimeOffset.UtcNow - timestampUtc).TotalMinutes;
             }
         }
 
-        public int MinutesAgo { get { return (int)(System.DateTime.Now - (this.DateTime + TimeSpan.FromMinutes(UtcOffset))).TotalMinutes; } }
+        public override string ToString() => ToString(GlucoseUnit.MgDl);
 
-        public Entry()
+        public string ToString(GlucoseUnit unit)
         {
-            Id = string.Empty;
-            Device = string.Empty;
-            Type = string.Empty;
-            Direction = string.Empty;
-        }
+            if (unit == GlucoseUnit.MmolL)
+            {
+                double sgvMmol = GlucoseConverter.MgDlToMmolL(Sgv);
+                double deltaMmol = Math.Round(Delta / 18.0182, 1, MidpointRounding.AwayFromZero);
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0:0.0} {1} ({2:+0.0;-0.0;0.0} mmol/L, {3} min. ago)",
+                    sgvMmol,
+                    Arrow,
+                    deltaMmol,
+                    MinutesAgo);
+            }
 
-
-        public override string ToString()
-        {
-            return String.Format("{0} {1} ({2} mg/dl, {3} min. ago)", Sgv.ToString(CultureInfo.InvariantCulture), Arrow, System.Math.Round(Delta, 1), this.MinutesAgo.ToString(CultureInfo.InvariantCulture));
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} {1} ({2:+0.#;-0.#;0} mg/dl, {3} min. ago)",
+                Sgv,
+                Arrow,
+                Math.Round(Delta, 1),
+                MinutesAgo);
         }
     }
 }

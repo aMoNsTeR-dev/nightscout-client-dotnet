@@ -1,4 +1,9 @@
 obj/
 .vs/
 bin/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
 unitTests.runsettings
+appsettings.json

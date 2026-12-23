@@ -1,81 +1,122 @@
-﻿using NightscoutClientDotNet.Interfaces;
+using NightscoutClientDotNet.Interfaces;
 using NightscoutClientDotNet.Models;
 using NightscoutClientDotNet.Models.Enums;
-using RestSharp;
+using System;
 using System.Collections.Generic;
-using System.Net.Security;
-using System.Security.Cryptography.X509Certificates;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace NightscoutClientDotNet
 {
-    public class NightscoutRestApiV1Client : INightscoutRestApiClient
+    public class NightscoutRestApiV1Client : NightscoutRestApiClientBase, INightscoutRestApiClient
     {
-        private const string _API_PATH = "/api/v1/";
-        private readonly string _baseAddress;
-        private readonly ApiKeyType _authenticationType;
-        private readonly string _apiKey;
-        private readonly RestClient _client;
+        private const string ApiPath = "/api/v1/";
 
-
-        public NightscoutRestApiV1Client(string baseAddress) : this(baseAddress, ApiKeyType.None, string.Empty) { }
+        public NightscoutRestApiV1Client(string baseAddress)
+            : this(baseAddress, ApiKeyType.None, string.Empty)
+        {
+        }
 
         public NightscoutRestApiV1Client(string baseAddress, ApiKeyType authenticationType, string apiKey)
+            : this(new NightscoutClientOptions
+            {
+                BaseAddress = baseAddress,
+                AuthenticationType = authenticationType,
+                ApiKey = apiKey
+            })
         {
-            _baseAddress = baseAddress;
-            _authenticationType = authenticationType;
-            _apiKey = apiKey;
-
-            _client= new RestClient(new RestClientOptions { BaseUrl = new System.Uri($"{baseAddress}{_API_PATH}"), RemoteCertificateValidationCallback = RemoteCertificateValidationCallback});
         }
 
-
-        public async Task<IEnumerable<Entry>> GetEntriesAsync(string query, int count)
+        public NightscoutRestApiV1Client(NightscoutClientOptions options, HttpClient? httpClient = null)
+            : base(options, httpClient)
         {
-            string countString = count >= 0 ? $"{(!string.IsNullOrEmpty(query) ? '&'.ToString() : string.Empty)}count={count}" : string.Empty;
-            string queryString = string.Empty;
-            if (!string.IsNullOrEmpty(query) || count >= 0) 
-            {
-                queryString = $"?{query}{countString}";
-            }
-
-            RestResponse<IEnumerable<EntryV1>> response = await _client.ExecuteAsync<IEnumerable<EntryV1>>(this.BuildRequest($"entries{queryString}", Method.Get));
-            return (response.IsSuccessful && response.Data != null) ? response.Data : new List<EntryV1>();
         }
 
-        private bool RemoteCertificateValidationCallback(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors sslPolicyErrors)
+        public async Task<IReadOnlyList<Entry>> GetEntriesAsync(string? query = null, int count = 10, CancellationToken cancellationToken = default)
         {
-            return true;
+            ThrowIfDisposed();
+
+            string queryString = BuildQueryString(query, count);
+            using HttpRequestMessage request = BuildAuthenticatedRequest(HttpMethod.Get, "entries", queryString);
+            List<EntryV1> entries = await SendAndDeserializeAsync<List<EntryV1>>(request, cancellationToken).ConfigureAwait(false);
+            return entries;
         }
 
-        private RestRequest BuildRequest(string resource, RestSharp.Method method, object? body = null)
+        public async Task<ServerStatus> GetStatusAsync(CancellationToken cancellationToken = default)
         {
-            if (_authenticationType == ApiKeyType.TokenInUrl) 
+            ThrowIfDisposed();
+
+            using HttpRequestMessage request = BuildAuthenticatedRequest(HttpMethod.Get, "status.json");
+            return await SendAndDeserializeAsync<ServerStatus>(request, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<IReadOnlyList<Treatment>> GetTreatmentsAsync(string? query = null, int count = 10, CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+
+            string queryString = BuildQueryString(query, count);
+            using HttpRequestMessage request = BuildAuthenticatedRequest(HttpMethod.Get, "treatments", queryString);
+            List<Treatment> treatments = await SendAndDeserializeAsync<List<Treatment>>(request, cancellationToken).ConfigureAwait(false);
+            return treatments;
+        }
+
+        public async Task<Entry> CreateEntryAsync(Entry entry, CancellationToken cancellationToken = default)
+        {
+            if (entry == null)
             {
-                resource = $"{resource}{(resource.Contains('?') ? '&' : '?')}token={_apiKey}";
+                throw new ArgumentNullException(nameof(entry));
             }
 
-            RestRequest request = new RestRequest(resource, method);
+            ThrowIfDisposed();
 
-            if (body != null)
+            using HttpRequestMessage request = BuildAuthenticatedRequest(HttpMethod.Post, "entries", body: entry);
+            List<EntryV1> created = await SendAndDeserializeAsync<List<EntryV1>>(request, cancellationToken).ConfigureAwait(false);
+            return created.FirstOrDefault() ?? entry;
+        }
+
+        private static string BuildQueryString(string? query, int count)
+        {
+            var parts = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(query))
             {
-                request.AddJsonBody(body);
+                parts.Add(query!.Trim().TrimStart('?', '&'));
             }
 
-            switch (_authenticationType)
+            if (count >= 0)
             {
-                case ApiKeyType.ApiSecret:
-                    request.AddHeader("api-secret", _apiKey);
-                    break;
+                parts.Add($"count={count}");
+            }
 
-                case ApiKeyType.JwToken:
-                    request.AddHeader("Authorization", $"Bearer {_apiKey}");
-                    break;
+            return string.Join("&", parts);
+        }
 
-                case ApiKeyType.TokenInUrl:
-                case ApiKeyType.None:
-                default:
-                    break;
+        private HttpRequestMessage BuildAuthenticatedRequest(HttpMethod method, string resource, string? query = null, object? body = null)
+        {
+            string? effectiveQuery = query;
+            if (AuthenticationType == ApiKeyType.TokenInUrl && !string.IsNullOrEmpty(ApiKey))
+            {
+                string escapedTokenParam = $"token={Uri.EscapeDataString(ApiKey)}";
+                if (string.IsNullOrEmpty(effectiveQuery))
+                {
+                    effectiveQuery = escapedTokenParam;
+                }
+                else if (!effectiveQuery.Contains("token="))
+                {
+                    effectiveQuery = $"{effectiveQuery}&{escapedTokenParam}";
+                }
+            }
+
+            string url = BuildUrl(ApiPath, resource, effectiveQuery);
+            string? bearerToken = AuthenticationType == ApiKeyType.JwToken && !string.IsNullOrEmpty(ApiKey) ? ApiKey : null;
+            HttpRequestMessage request = CreateRequest(method, url, body, bearerToken);
+
+            if (AuthenticationType == ApiKeyType.ApiSecret && !string.IsNullOrEmpty(ApiKey))
+            {
+                string secret = ComputeSha1HexIfNeeded(ApiKey, HashApiSecret);
+                request.Headers.TryAddWithoutValidation("api-secret", secret);
             }
 
             return request;

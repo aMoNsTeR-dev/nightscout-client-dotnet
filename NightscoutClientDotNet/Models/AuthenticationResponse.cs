@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace NightscoutClientDotNet.Models
 {
@@ -11,9 +11,9 @@ namespace NightscoutClientDotNet.Models
         public string? Sub { get; set; }
 
         [JsonPropertyName("iat")]
-        public uint Iat { get; set; }
+        public long Iat { get; set; }
 
         [JsonPropertyName("exp")]
-        public uint Exp { get; set; }
+        public long Exp { get; set; }
     }
 }

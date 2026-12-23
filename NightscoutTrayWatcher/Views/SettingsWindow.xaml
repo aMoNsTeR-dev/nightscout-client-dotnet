@@ -1,0 +1,69 @@
+<Window x:Class="NightscoutTrayWatcher.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nightscout Tray Watcher - Settings"
+        Width="420"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="150" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Nightscout URL:" />
+        <TextBox Grid.Row="0" Grid.Column="1" Margin="0,4" x:Name="UrlTextBox" />
+
+        <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="API Version:" />
+        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,4" x:Name="ApiVersionComboBox">
+            <ComboBoxItem Content="3" Tag="3" />
+            <ComboBoxItem Content="1" Tag="1" />
+        </ComboBox>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Auth Type (API v1):" />
+        <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,4" x:Name="AuthTypeComboBox" />
+
+        <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="API Key / Token:" />
+        <PasswordBox Grid.Row="3" Grid.Column="1" Margin="0,4" x:Name="ApiKeyPasswordBox" />
+
+        <TextBlock Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Polling Interval (sec):" />
+        <TextBox Grid.Row="4" Grid.Column="1" Margin="0,4" x:Name="PollingSecondsTextBox" />
+
+        <TextBlock Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Low Threshold (mg/dL):" />
+        <TextBox Grid.Row="5" Grid.Column="1" Margin="0,4" x:Name="LowThresholdTextBox" />
+
+        <TextBlock Grid.Row="6" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="High Threshold (mg/dL):" />
+        <TextBox Grid.Row="6" Grid.Column="1" Margin="0,4" x:Name="HighThresholdTextBox" />
+
+        <TextBlock Grid.Row="7" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Stale After (min):" />
+        <TextBox Grid.Row="7" Grid.Column="1" Margin="0,4" x:Name="StaleMinutesTextBox" />
+
+        <TextBlock Grid.Row="8" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Glucose Unit:" />
+        <ComboBox Grid.Row="8" Grid.Column="1" Margin="0,4" x:Name="GlucoseUnitComboBox" />
+
+        <TextBlock Grid.Row="9" Grid.Column="0" VerticalAlignment="Center" Margin="0,4" Text="Icon Theme:" />
+        <ComboBox Grid.Row="9" Grid.Column="1" Margin="0,4" x:Name="IconThemeComboBox" />
+
+        <CheckBox Grid.Row="10" Grid.Column="1" Margin="0,8,0,4" x:Name="IgnoreSslErrorsCheckBox" Content="Ignore SSL certificate errors (insecure)" />
+
+        <StackPanel Grid.Row="11" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Save" Width="80" Margin="0,0,8,0" IsDefault="True" Click="SaveButton_Click" />
+            <Button Content="Cancel" Width="80" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

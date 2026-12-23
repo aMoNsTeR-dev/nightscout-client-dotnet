@@ -1,27 +1,27 @@
-﻿using System;
+using System;
 using System.Windows.Input;
 
 namespace NightscoutTrayWatcher.Utils
 {
-    internal class DelegateCommand : ICommand
+    internal sealed class DelegateCommand : ICommand
     {
-        public Action CommandAction { get; set; }
-        public Func<bool> CanExecuteFunc { get; set; }
+        private readonly Action _execute;
+        private readonly Func<bool>? _canExecute;
 
-        public void Execute(object parameter)
+        public DelegateCommand(Action execute, Func<bool>? canExecute = null)
         {
-            CommandAction();
+            _execute = execute ?? throw new ArgumentNullException(nameof(execute));
+            _canExecute = canExecute;
         }
 
-        public bool CanExecute(object parameter)
-        {
-            return CanExecuteFunc == null || CanExecuteFunc();
-        }
+        public void Execute(object? parameter) => _execute();
 
-        public event EventHandler CanExecuteChanged
+        public bool CanExecute(object? parameter) => _canExecute == null || _canExecute();
+
+        public event EventHandler? CanExecuteChanged
         {
-            add { CommandManager.RequerySuggested += value; }
-            remove { CommandManager.RequerySuggested -= value; }
+            add => CommandManager.RequerySuggested += value;
+            remove => CommandManager.RequerySuggested -= value;
         }
     }
 }

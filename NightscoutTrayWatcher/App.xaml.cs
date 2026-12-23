@@ -1,11 +1,8 @@
-﻿using Hardcodet.Wpf.TaskbarNotification;
+using Hardcodet.Wpf.TaskbarNotification;
 using NightscoutTrayWatcher.Services;
+using NightscoutTrayWatcher.ViewModels;
 using System;
-using System.Collections.Generic;
-using System.Configuration;
-using System.Data;
-using System.Linq;
-using System.Threading.Tasks;
+using System.Threading;
 using System.Windows;
 
 namespace NightscoutTrayWatcher
@@ -15,35 +12,45 @@ namespace NightscoutTrayWatcher
     /// </summary>
     public partial class App : Application
     {
-        private static TaskbarIcon _notifyIcon;
-        private static SettingsService _settingsService;
+        private const string SingleInstanceMutexName = @"Global\NightscoutTrayWatcher_SingleInstance";
 
+        private Mutex? _singleInstanceMutex;
+        private TaskbarIcon? _notifyIcon;
+        private TrayIconViewModel? _viewModel;
 
-        internal static TaskbarIcon GetNotifyIcon() 
-        { 
-            return _notifyIcon; 
-        }
-
-        internal static SettingsService GetSettingsService()
-        {
-            return _settingsService;
-        }
-
-
-        protected async override void OnStartup(StartupEventArgs e)
+        protected override async void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
 
-            _settingsService = new SettingsService();
-            await _settingsService.LoadSettings();
+            try
+            {
+                _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+                if (!createdNew)
+                {
+                    Shutdown();
+                    return;
+                }
 
-            //create the notifyicon (it's a resource declared in NotifyIconResources.xaml
-            _notifyIcon = (TaskbarIcon)FindResource("NotifyIcon");
+                var settingsService = new SettingsService();
+                await settingsService.LoadSettingsAsync().ConfigureAwait(true);
+
+                _notifyIcon = (TaskbarIcon)FindResource("NotifyIcon");
+                _viewModel = new TrayIconViewModel(_notifyIcon, settingsService);
+                _notifyIcon.DataContext = _viewModel;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Error("Unhandled exception during application startup.", ex);
+                MessageBox.Show($"Failed to start Nightscout Tray Watcher: {ex.Message}", "Nightscout Tray Watcher", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
-            _notifyIcon.Dispose(); //the icon would clean up automatically, but this is cleaner
+            _viewModel?.Dispose();
+            _notifyIcon?.Dispose();
+            _singleInstanceMutex?.Dispose();
             base.OnExit(e);
         }
     }
