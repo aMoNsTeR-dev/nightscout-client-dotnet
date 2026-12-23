@@ -214,7 +214,7 @@ namespace UnitTests
                 ApiKey = "bad-key"
             }, httpClient);
 
-            var ex = await Assert.ThrowsExceptionAsync<NightscoutApiException>(() => client.GetEntriesAsync(count: 1));
+            var ex = await Assert.ThrowsExactlyAsync<NightscoutApiException>(() => client.GetEntriesAsync(count: 1));
             Assert.AreEqual(HttpStatusCode.Unauthorized, ex.StatusCode);
         }
     }

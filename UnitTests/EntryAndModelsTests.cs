@@ -24,7 +24,7 @@ namespace UnitTests
             Assert.AreEqual(5, entryV3.MinutesAgo);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("DoubleUp", TrendDirection.DoubleUp, "⇈")]
         [DataRow("SingleUp", TrendDirection.SingleUp, "↑")]
         [DataRow("FortyFiveUp", TrendDirection.FortyFiveUp, "↗")]

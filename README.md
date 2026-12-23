@@ -4,9 +4,9 @@
 
 ## Solution Structure
 
-- **`NightscoutClientDotNet`** (`netstandard2.1;net8.0`): Zero-external-dependency (on .NET 8) `HttpClient`-based REST API client supporting Nightscout API v1 and v3.
-- **`NightscoutTrayWatcher`** (`net8.0-windows7.0`): Windows WPF system tray application that polls Nightscout and renders the latest glucose reading as a crisp, color-coded tray icon.
-- **`UnitTests`** (`net8.0`): MSTest unit tests (mocked HTTP) and optional live integration tests.
+- **`NightscoutClientDotNet`** (`netstandard2.1;net10.0`): Zero-external-dependency (on .NET 10) `HttpClient`-based REST API client supporting Nightscout API v1 and v3.
+- **`NightscoutTrayWatcher`** (`net10.0-windows7.0`): Windows WPF system tray application that polls Nightscout and renders the latest glucose reading as a crisp, color-coded tray icon.
+- **`UnitTests`** (`net10.0`): MSTest unit tests (mocked HTTP) and optional live integration tests.
 
 ## Library Usage
 

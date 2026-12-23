@@ -148,7 +148,7 @@ namespace UnitTests
             using var httpClient = new HttpClient(handler);
             using var client = new NightscoutRestApiV1Client(new NightscoutClientOptions { BaseAddress = "https://example.com" }, httpClient);
 
-            var ex = await Assert.ThrowsExceptionAsync<NightscoutApiException>(() => client.GetEntriesAsync(count: 1));
+            var ex = await Assert.ThrowsExactlyAsync<NightscoutApiException>(() => client.GetEntriesAsync(count: 1));
             Assert.AreEqual(HttpStatusCode.Unauthorized, ex.StatusCode);
             StringAssert.Contains(ex.ResponseBody, "unauthorized");
         }
