@@ -167,8 +167,7 @@ namespace NightscoutTrayWatcher.ViewModels
 
                 Settings settings = _settingsService.Settings;
                 string tooltip = entry.ToString(settings.GlucoseUnit);
-                Icon newIcon = NightscoutUtils.CreateIconFromEntry(entry, settings);
-                ReplaceTrayIcon(newIcon, tooltip);
+                ReplaceTrayIcon(() => NightscoutUtils.CreateIconFromEntry(entry, settings), tooltip);
             }
             catch (OperationCanceledException)
             {
@@ -228,20 +227,19 @@ namespace NightscoutTrayWatcher.ViewModels
 
         private void SetStatusIcon(string symbol, Color color, string tooltip)
         {
-            Icon icon = NightscoutUtils.CreateStatusIcon(symbol, color);
-            ReplaceTrayIcon(icon, tooltip);
+            ReplaceTrayIcon(() => NightscoutUtils.CreateStatusIcon(symbol, color), tooltip);
         }
 
-        private void ReplaceTrayIcon(Icon newIcon, string tooltip)
+        private void ReplaceTrayIcon(Func<Icon> iconFactory, string tooltip)
         {
             Application.Current?.Dispatcher.Invoke(() =>
             {
                 if (_disposed)
                 {
-                    newIcon.Dispose();
                     return;
                 }
 
+                Icon newIcon = iconFactory();
                 Icon? previous = _currentIcon;
                 _currentIcon = newIcon;
                 _notifyIcon.Icon = newIcon;

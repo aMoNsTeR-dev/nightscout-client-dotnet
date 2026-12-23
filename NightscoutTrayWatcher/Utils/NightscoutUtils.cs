@@ -2,24 +2,41 @@ using NightscoutClientDotNet.Models;
 using NightscoutClientDotNet.Models.Enums;
 using NightscoutTrayWatcher.Models;
 using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using DrawingColor = System.Drawing.Color;
+using DrawingIcon = System.Drawing.Icon;
+using MediaColor = System.Windows.Media.Color;
+using MediaPoint = System.Windows.Point;
+using MediaRect = System.Windows.Rect;
 
 namespace NightscoutTrayWatcher.Utils
 {
     internal static class NightscoutUtils
     {
-        private const float DesignSize = 32f;
+        private const double DesignSize = 32.0;
         private const int SmCxSmIcon = 49;
+
+        private static readonly Typeface ClockTypeface = new(
+            new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            FontStyles.Normal,
+            FontWeights.Normal,
+            FontStretches.Normal);
+
+        private static readonly Typeface BoldClockTypeface = new(
+            new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            FontStyles.Normal,
+            FontWeights.SemiBold,
+            FontStretches.Normal);
 
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
 
-        public static Icon CreateIconFromEntry(Entry entry, Settings settings)
+        public static DrawingIcon CreateIconFromEntry(Entry entry, Settings settings)
         {
             double displayValue = settings.GlucoseUnit == GlucoseUnit.MmolL
                 ? GlucoseConverter.MgDlToMmolL(entry.Sgv)
@@ -30,46 +47,65 @@ namespace NightscoutTrayWatcher.Utils
                 : ((int)Math.Round(displayValue)).ToString(CultureInfo.InvariantCulture);
 
             bool isStale = entry.MinutesAgo > settings.StaleMinutes;
-            Color textColor = GetGlucoseColor(entry.Sgv, settings, isStale);
+            MediaColor mediaColor = ToMediaColor(GetGlucoseColor(entry.Sgv, settings, isStale));
+            var brush = new SolidColorBrush(mediaColor);
+            brush.Freeze();
 
             int iconSize = GetTrayIconSize();
-            using var bitmap = CreateConfiguredBitmap(iconSize, out Graphics graphics);
-            using (graphics)
+            double topBandHeight = Math.Round(iconSize * 0.56);
+
+            var visual = CreateConfiguredVisual();
+            using (DrawingContext dc = visual.RenderOpen())
             {
-                DrawCenteredVectorText(
-                    graphics,
+                DrawCenteredDisplayText(
+                    dc,
                     text,
-                    textColor,
-                    new RectangleF(0f, 0f, DesignSize, 18f),
-                    maxEmSize: 22f,
-                    minEmSize: 11f,
-                    fontStyle: FontStyle.Regular,
+                    ClockTypeface,
+                    brush,
+                    new MediaRect(0, 0, iconSize, topBandHeight),
+                    maxEmSize: Math.Max(11.0, iconSize * 0.72),
+                    minEmSize: 8.0,
                     strikeout: isStale);
 
-                DrawTrendArrow(graphics, entry.TrendDirection, textColor);
+                double scale = iconSize / DesignSize;
+                dc.PushTransform(new ScaleTransform(scale, scale));
+                DrawTrendArrow(dc, entry.TrendDirection, brush, mediaColor);
+                dc.Pop();
             }
 
-            return BitmapToIcon(bitmap);
+            return RenderVisualToIcon(visual, iconSize);
         }
 
-        public static Icon CreateStatusIcon(string symbol, Color color)
+        public static DrawingIcon CreateStatusIcon(string symbol, DrawingColor color)
         {
+            MediaColor mediaColor = ToMediaColor(color);
+            var brush = new SolidColorBrush(mediaColor);
+            brush.Freeze();
+
             int iconSize = GetTrayIconSize();
-            using var bitmap = CreateConfiguredBitmap(iconSize, out Graphics graphics);
-            using (graphics)
+            var visual = CreateConfiguredVisual();
+            using (DrawingContext dc = visual.RenderOpen())
             {
-                DrawCenteredVectorText(
-                    graphics,
+                DrawCenteredDisplayText(
+                    dc,
                     symbol,
-                    color,
-                    new RectangleF(1f, 1f, DesignSize - 2f, DesignSize - 2f),
-                    maxEmSize: 24f,
-                    minEmSize: 12f,
-                    fontStyle: FontStyle.Bold,
+                    BoldClockTypeface,
+                    brush,
+                    new MediaRect(0, 0, iconSize, iconSize),
+                    maxEmSize: Math.Max(12.0, iconSize * 0.80),
+                    minEmSize: 8.0,
                     strikeout: false);
             }
 
-            return BitmapToIcon(bitmap);
+            return RenderVisualToIcon(visual, iconSize);
+        }
+
+        private static DrawingVisual CreateConfiguredVisual()
+        {
+            var visual = new DrawingVisual();
+            TextOptions.SetTextFormattingMode(visual, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(visual, TextRenderingMode.Grayscale);
+            return visual;
         }
 
         private static int GetTrayIconSize()
@@ -90,30 +126,14 @@ namespace NightscoutTrayWatcher.Utils
             return (int)DesignSize;
         }
 
-        private static Bitmap CreateConfiguredBitmap(int iconSize, out Graphics graphics)
-        {
-            var bitmap = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
-            graphics = Graphics.FromImage(bitmap);
-            graphics.Clear(Color.Transparent);
-            graphics.CompositingQuality = CompositingQuality.HighQuality;
-            graphics.SmoothingMode = SmoothingMode.HighQuality;
-            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-            float scale = iconSize / DesignSize;
-            graphics.ScaleTransform(scale, scale);
-
-            return bitmap;
-        }
-
-        private static void DrawCenteredVectorText(
-            Graphics graphics,
+        private static void DrawCenteredDisplayText(
+            DrawingContext dc,
             string text,
-            Color color,
-            RectangleF targetBounds,
-            float maxEmSize,
-            float minEmSize,
-            FontStyle fontStyle,
+            Typeface typeface,
+            Brush brush,
+            MediaRect targetBounds,
+            double maxEmSize,
+            double minEmSize,
             bool strikeout)
         {
             if (string.IsNullOrEmpty(text))
@@ -121,255 +141,259 @@ namespace NightscoutTrayWatcher.Utils
                 return;
             }
 
-            using var fontFamily = new FontFamily("Segoe UI");
-            using var format = new StringFormat(StringFormat.GenericTypographic)
+            double emSize = maxEmSize;
+            FormattedText formatted = CreateFormattedText(text, typeface, emSize, brush);
+
+            while (emSize > minEmSize && formatted.WidthIncludingTrailingWhitespace > targetBounds.Width)
             {
-                FormatFlags = StringFormatFlags.NoWrap
-            };
-
-            using var path = new GraphicsPath();
-            float emSize = maxEmSize;
-
-            while (emSize >= minEmSize)
-            {
-                path.Reset();
-                path.AddString(text, fontFamily, (int)fontStyle, emSize, PointF.Empty, format);
-                RectangleF bounds = path.GetBounds();
-                if (bounds.Width <= targetBounds.Width - 1f && bounds.Height <= targetBounds.Height - 1f)
-                {
-                    break;
-                }
-
-                emSize -= 0.5f;
+                emSize -= 0.5;
+                formatted = CreateFormattedText(text, typeface, emSize, brush);
             }
 
-            RectangleF finalBounds = path.GetBounds();
-            if (finalBounds.Width <= 0f || finalBounds.Height <= 0f)
-            {
-                return;
-            }
+            double capHeight = emSize * 0.70;
+            double x = Math.Round(targetBounds.X + ((targetBounds.Width - formatted.WidthIncludingTrailingWhitespace) * 0.5));
+            double y = Math.Round(targetBounds.Y + ((targetBounds.Height - capHeight) * 0.5) - (formatted.Baseline - capHeight));
 
-            float offsetX = targetBounds.X + ((targetBounds.Width - finalBounds.Width) * 0.5f) - finalBounds.X;
-            float offsetY = targetBounds.Y + ((targetBounds.Height - finalBounds.Height) * 0.5f) - finalBounds.Y;
-
-            using var matrix = new Matrix();
-            matrix.Translate(offsetX, offsetY);
-            path.Transform(matrix);
-
-            using var brush = new SolidBrush(color);
-            graphics.FillPath(brush, path);
+            dc.DrawText(formatted, new MediaPoint(x, y));
 
             if (strikeout)
             {
-                RectangleF drawnBounds = path.GetBounds();
-                float midY = drawnBounds.Y + (drawnBounds.Height * 0.5f);
-                using var pen = new Pen(color, 1.8f)
-                {
-                    StartCap = LineCap.Round,
-                    EndCap = LineCap.Round
-                };
-                graphics.DrawLine(pen, drawnBounds.Left - 1f, midY, drawnBounds.Right + 1f, midY);
+                double midY = Math.Round(y + formatted.Baseline - (capHeight * 0.5)) + 0.5;
+                var pen = new Pen(brush, 1.0);
+                pen.Freeze();
+                dc.DrawLine(pen, new MediaPoint(Math.Max(0, x - 1), midY), new MediaPoint(x + formatted.WidthIncludingTrailingWhitespace + 1, midY));
             }
         }
 
-        private static void DrawTrendArrow(Graphics graphics, TrendDirection direction, Color color)
+        private static FormattedText CreateFormattedText(string text, Typeface typeface, double emSize, Brush brush)
+        {
+            return new FormattedText(
+                text,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                typeface,
+                emSize,
+                brush,
+                pixelsPerDip: 1.0);
+        }
+
+        private static void DrawTrendArrow(DrawingContext dc, TrendDirection direction, Brush brush, MediaColor color)
         {
             switch (direction)
             {
                 case TrendDirection.Flat:
-                    DrawCenteredVectorArrow(graphics, new PointF(5f, 25f), new PointF(26f, 25f), color, 3.0f, 8.0f, 10.0f);
+                    DrawCenteredVectorArrow(dc, new MediaPoint(5, 25), new MediaPoint(26, 25), brush, 3.0, 8.0, 10.0);
                     break;
                 case TrendDirection.FortyFiveUp:
-                    DrawCenteredVectorArrow(graphics, new PointF(9f, 30f), new PointF(23f, 20f), color, 3.0f, 7.5f, 9.5f);
+                    DrawCenteredVectorArrow(dc, new MediaPoint(9, 30), new MediaPoint(23, 20), brush, 3.0, 7.5, 9.5);
                     break;
                 case TrendDirection.FortyFiveDown:
-                    DrawCenteredVectorArrow(graphics, new PointF(9f, 20f), new PointF(23f, 30f), color, 3.0f, 7.5f, 9.5f);
+                    DrawCenteredVectorArrow(dc, new MediaPoint(9, 20), new MediaPoint(23, 30), brush, 3.0, 7.5, 9.5);
                     break;
                 case TrendDirection.SingleUp:
-                    DrawCenteredVectorArrow(graphics, new PointF(16f, 31f), new PointF(16f, 19f), color, 3.0f, 7.0f, 10.0f);
+                    DrawCenteredVectorArrow(dc, new MediaPoint(16, 31), new MediaPoint(16, 19), brush, 3.0, 7.0, 10.0);
                     break;
                 case TrendDirection.SingleDown:
-                    DrawCenteredVectorArrow(graphics, new PointF(16f, 19f), new PointF(16f, 31f), color, 3.0f, 7.0f, 10.0f);
+                    DrawCenteredVectorArrow(dc, new MediaPoint(16, 19), new MediaPoint(16, 31), brush, 3.0, 7.0, 10.0);
                     break;
                 case TrendDirection.DoubleUp:
-                    DrawVectorArrow(graphics, new PointF(10f, 31f), new PointF(10f, 19f), color, 2.5f, 6.5f, 8.5f);
-                    DrawVectorArrow(graphics, new PointF(22f, 31f), new PointF(22f, 19f), color, 2.5f, 6.5f, 8.5f);
+                    DrawVectorArrow(dc, new MediaPoint(10, 31), new MediaPoint(10, 19), brush, 2.5, 6.5, 8.5);
+                    DrawVectorArrow(dc, new MediaPoint(22, 31), new MediaPoint(22, 19), brush, 2.5, 6.5, 8.5);
                     break;
                 case TrendDirection.DoubleDown:
-                    DrawVectorArrow(graphics, new PointF(10f, 19f), new PointF(10f, 31f), color, 2.5f, 6.5f, 8.5f);
-                    DrawVectorArrow(graphics, new PointF(22f, 19f), new PointF(22f, 31f), color, 2.5f, 6.5f, 8.5f);
+                    DrawVectorArrow(dc, new MediaPoint(10, 19), new MediaPoint(10, 31), brush, 2.5, 6.5, 8.5);
+                    DrawVectorArrow(dc, new MediaPoint(22, 19), new MediaPoint(22, 31), brush, 2.5, 6.5, 8.5);
                     break;
                 case TrendDirection.NotComputable:
-                    DrawCenteredVectorText(graphics, "?", color, new RectangleF(0f, 18f, DesignSize, 14f), 14f, 10f, FontStyle.Bold, false);
+                    DrawCenteredDisplayText(dc, "?", BoldClockTypeface, brush, new MediaRect(0, 18, DesignSize, 14), 14, 10, false);
                     break;
                 case TrendDirection.RateOutOfRange:
-                    DrawCenteredVectorText(graphics, "!", color, new RectangleF(0f, 18f, DesignSize, 14f), 14f, 10f, FontStyle.Bold, false);
+                    DrawCenteredDisplayText(dc, "!", BoldClockTypeface, brush, new MediaRect(0, 18, DesignSize, 14), 14, 10, false);
                     break;
             }
         }
 
         private static void DrawCenteredVectorArrow(
-            Graphics graphics,
-            PointF start,
-            PointF end,
-            Color color,
-            float shaftWidth,
-            float headLength,
-            float headWidth)
+            DrawingContext dc,
+            MediaPoint start,
+            MediaPoint end,
+            Brush brush,
+            double shaftWidth,
+            double headLength,
+            double headWidth)
         {
-            float dx = end.X - start.X;
-            float dy = end.Y - start.Y;
-            float length = MathF.Sqrt((dx * dx) + (dy * dy));
-            if (length <= 0.001f)
+            double dx = end.X - start.X;
+            double dy = end.Y - start.Y;
+            double length = Math.Sqrt((dx * dx) + (dy * dy));
+            if (length <= 0.001)
             {
                 return;
             }
 
-            float ux = dx / length;
-            float uy = dy / length;
-            float px = -uy;
-            float py = ux;
+            double ux = dx / length;
+            double uy = dy / length;
+            double px = -uy;
+            double py = ux;
 
-            var baseCenter = new PointF(end.X - (ux * headLength), end.Y - (uy * headLength));
-            var leftCorner = new PointF(baseCenter.X + (px * headWidth * 0.5f), baseCenter.Y + (py * headWidth * 0.5f));
-            var rightCorner = new PointF(baseCenter.X - (px * headWidth * 0.5f), baseCenter.Y - (py * headWidth * 0.5f));
+            var baseCenter = new MediaPoint(end.X - (ux * headLength), end.Y - (uy * headLength));
+            var leftCorner = new MediaPoint(baseCenter.X + (px * headWidth * 0.5), baseCenter.Y + (py * headWidth * 0.5));
+            var rightCorner = new MediaPoint(baseCenter.X - (px * headWidth * 0.5), baseCenter.Y - (py * headWidth * 0.5));
 
-            float halfShaft = shaftWidth * 0.5f;
-            float minX = MathF.Min(MathF.Min(start.X - halfShaft, end.X), MathF.Min(leftCorner.X, rightCorner.X));
-            float maxX = MathF.Max(MathF.Max(start.X + halfShaft, end.X), MathF.Max(leftCorner.X, rightCorner.X));
-            float shiftX = (DesignSize * 0.5f) - ((minX + maxX) * 0.5f);
+            double halfShaft = shaftWidth * 0.5;
+            double minX = Math.Min(Math.Min(start.X - halfShaft, end.X), Math.Min(leftCorner.X, rightCorner.X));
+            double maxX = Math.Max(Math.Max(start.X + halfShaft, end.X), Math.Max(leftCorner.X, rightCorner.X));
+            double shiftX = (DesignSize * 0.5) - ((minX + maxX) * 0.5);
 
             DrawVectorArrow(
-                graphics,
-                new PointF(start.X + shiftX, start.Y),
-                new PointF(end.X + shiftX, end.Y),
-                color,
+                dc,
+                new MediaPoint(start.X + shiftX, start.Y),
+                new MediaPoint(end.X + shiftX, end.Y),
+                brush,
                 shaftWidth,
                 headLength,
                 headWidth);
         }
 
         private static void DrawVectorArrow(
-            Graphics graphics,
-            PointF start,
-            PointF end,
-            Color color,
-            float shaftWidth,
-            float headLength,
-            float headWidth)
+            DrawingContext dc,
+            MediaPoint start,
+            MediaPoint end,
+            Brush brush,
+            double shaftWidth,
+            double headLength,
+            double headWidth)
         {
-            float dx = end.X - start.X;
-            float dy = end.Y - start.Y;
-            float length = MathF.Sqrt((dx * dx) + (dy * dy));
-            if (length <= 0.001f)
+            double dx = end.X - start.X;
+            double dy = end.Y - start.Y;
+            double length = Math.Sqrt((dx * dx) + (dy * dy));
+            if (length <= 0.001)
             {
                 return;
             }
 
-            float ux = dx / length;
-            float uy = dy / length;
-            float px = -uy;
-            float py = ux;
+            double ux = dx / length;
+            double uy = dy / length;
+            double px = -uy;
+            double py = ux;
 
-            var shaftEnd = new PointF(end.X - (ux * headLength * 0.65f), end.Y - (uy * headLength * 0.65f));
-            var baseCenter = new PointF(end.X - (ux * headLength), end.Y - (uy * headLength));
-            var leftCorner = new PointF(baseCenter.X + (px * headWidth * 0.5f), baseCenter.Y + (py * headWidth * 0.5f));
-            var rightCorner = new PointF(baseCenter.X - (px * headWidth * 0.5f), baseCenter.Y - (py * headWidth * 0.5f));
+            var shaftEnd = new MediaPoint(end.X - (ux * headLength * 0.65), end.Y - (uy * headLength * 0.65));
+            var baseCenter = new MediaPoint(end.X - (ux * headLength), end.Y - (uy * headLength));
+            var leftCorner = new MediaPoint(baseCenter.X + (px * headWidth * 0.5), baseCenter.Y + (py * headWidth * 0.5));
+            var rightCorner = new MediaPoint(baseCenter.X - (px * headWidth * 0.5), baseCenter.Y - (py * headWidth * 0.5));
 
-            using var pen = new Pen(color, shaftWidth)
+            var pen = new Pen(brush, shaftWidth)
             {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Flat
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Flat
             };
-            graphics.DrawLine(pen, start, shaftEnd);
+            pen.Freeze();
+            dc.DrawLine(pen, start, shaftEnd);
 
-            using var brush = new SolidBrush(color);
-            graphics.FillPolygon(brush, new[] { end, leftCorner, rightCorner });
+            var head = new StreamGeometry();
+            using (StreamGeometryContext ctx = head.Open())
+            {
+                ctx.BeginFigure(end, isFilled: true, isClosed: true);
+                ctx.LineTo(leftCorner, isStroked: false, isSmoothJoin: false);
+                ctx.LineTo(rightCorner, isStroked: false, isSmoothJoin: false);
+            }
+            head.Freeze();
+            dc.DrawGeometry(brush, null, head);
         }
 
-        private static Color GetGlucoseColor(double sgvMgDl, Settings settings, bool isStale)
+        private static DrawingColor GetGlucoseColor(double sgvMgDl, Settings settings, bool isStale)
         {
             if (isStale)
             {
-                return settings.IconTheme == IconTheme.Light ? Color.FromArgb(90, 90, 90) : Color.LightGray;
+                return settings.IconTheme == IconTheme.Light ? DrawingColor.FromArgb(90, 90, 90) : DrawingColor.LightGray;
             }
 
             if (sgvMgDl <= settings.LowThreshold)
             {
-                return settings.IconTheme == IconTheme.Light ? Color.FromArgb(196, 43, 28) : Color.FromArgb(255, 92, 92);
+                return settings.IconTheme == IconTheme.Light ? DrawingColor.FromArgb(196, 43, 28) : DrawingColor.FromArgb(255, 92, 92);
             }
 
             if (sgvMgDl >= settings.HighThreshold)
             {
-                return settings.IconTheme == IconTheme.Light ? Color.FromArgb(194, 102, 0) : Color.FromArgb(255, 196, 61);
+                return settings.IconTheme == IconTheme.Light ? DrawingColor.FromArgb(194, 102, 0) : DrawingColor.FromArgb(255, 196, 61);
             }
 
-            return settings.IconTheme == IconTheme.Light ? Color.FromArgb(24, 24, 24) : Color.White;
+            return settings.IconTheme == IconTheme.Light ? DrawingColor.FromArgb(24, 24, 24) : DrawingColor.White;
         }
 
-        private static Icon BitmapToIcon(Bitmap bitmap)
+        private static MediaColor ToMediaColor(DrawingColor color)
         {
-            int width = bitmap.Width;
-            int height = bitmap.Height;
-            int andRowBytes = ((width + 31) / 32) * 4;
-            int xorSize = width * height * 4;
-            int andSize = andRowBytes * height;
+            return MediaColor.FromArgb(color.A, color.R, color.G, color.B);
+        }
+
+        private static DrawingIcon RenderVisualToIcon(DrawingVisual visual, int iconSize)
+        {
+            var rtb = new RenderTargetBitmap(iconSize, iconSize, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(visual);
+
+            int stride = iconSize * 4;
+            byte[] pixels = new byte[stride * iconSize];
+            rtb.CopyPixels(pixels, stride, 0);
+
+            // Convert premultiplied Pbgra32 to straight-alpha BGRA for the 32bpp ICO XOR mask.
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte a = pixels[i + 3];
+                if (a > 0 && a < 255)
+                {
+                    pixels[i] = (byte)Math.Min(255, (pixels[i] * 255 + (a / 2)) / a);
+                    pixels[i + 1] = (byte)Math.Min(255, (pixels[i + 1] * 255 + (a / 2)) / a);
+                    pixels[i + 2] = (byte)Math.Min(255, (pixels[i + 2] * 255 + (a / 2)) / a);
+                }
+            }
+
+            int andRowBytes = ((iconSize + 31) / 32) * 4;
+            int xorSize = stride * iconSize;
+            int andSize = andRowBytes * iconSize;
             int imageSize = 40 + xorSize + andSize;
 
             using var ms = new MemoryStream(22 + imageSize);
             using var writer = new BinaryWriter(ms);
 
             // ICONDIR
-            writer.Write((ushort)0); // Reserved
-            writer.Write((ushort)1); // Type: icon
-            writer.Write((ushort)1); // Count
+            writer.Write((ushort)0);
+            writer.Write((ushort)1);
+            writer.Write((ushort)1);
 
             // ICONDIRENTRY
-            writer.Write((byte)(width >= 256 ? 0 : width));
-            writer.Write((byte)(height >= 256 ? 0 : height));
-            writer.Write((byte)0);     // ColorCount
-            writer.Write((byte)0);     // Reserved
-            writer.Write((ushort)1);   // Planes
-            writer.Write((ushort)32);  // BitCount
+            writer.Write((byte)(iconSize >= 256 ? 0 : iconSize));
+            writer.Write((byte)(iconSize >= 256 ? 0 : iconSize));
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((ushort)1);
+            writer.Write((ushort)32);
             writer.Write((uint)imageSize);
-            writer.Write((uint)22);    // ImageOffset
+            writer.Write((uint)22);
 
             // BITMAPINFOHEADER
-            writer.Write((uint)40);         // biSize
-            writer.Write(width);            // biWidth
-            writer.Write(height * 2);       // biHeight (XOR + AND)
-            writer.Write((ushort)1);        // biPlanes
-            writer.Write((ushort)32);       // biBitCount
-            writer.Write((uint)0);          // biCompression (BI_RGB)
+            writer.Write((uint)40);
+            writer.Write(iconSize);
+            writer.Write(iconSize * 2);
+            writer.Write((ushort)1);
+            writer.Write((ushort)32);
+            writer.Write((uint)0);
             writer.Write((uint)(xorSize + andSize));
-            writer.Write(0);                // biXPelsPerMeter
-            writer.Write(0);                // biYPelsPerMeter
-            writer.Write((uint)0);          // biClrUsed
-            writer.Write((uint)0);          // biClrImportant
+            writer.Write(0);
+            writer.Write(0);
+            writer.Write((uint)0);
+            writer.Write((uint)0);
 
             // XOR mask (bottom-up 32bpp BGRA)
-            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
+            for (int y = iconSize - 1; y >= 0; y--)
             {
-                byte[] row = new byte[width * 4];
-                for (int y = height - 1; y >= 0; y--)
-                {
-                    IntPtr rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
-                    Marshal.Copy(rowPtr, row, 0, row.Length);
-                    writer.Write(row);
-                }
-            }
-            finally
-            {
-                bitmap.UnlockBits(data);
+                writer.Write(pixels, y * stride, stride);
             }
 
-            // AND mask (zeroed: full 8-bit alpha comes from the 32bpp XOR mask)
+            // AND mask (zeroed)
             writer.Write(new byte[andSize]);
 
             writer.Flush();
             ms.Position = 0;
-            return new Icon(ms);
+            return new DrawingIcon(ms);
         }
     }
 }
