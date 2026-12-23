@@ -5,7 +5,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Drawing.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
@@ -13,7 +12,11 @@ namespace NightscoutTrayWatcher.Utils
 {
     internal static class NightscoutUtils
     {
-        private const int IconSize = 32;
+        private const float DesignSize = 32f;
+        private const int SmCxSmIcon = 49;
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -30,29 +33,21 @@ namespace NightscoutTrayWatcher.Utils
                 : ((int)Math.Round(displayValue)).ToString(CultureInfo.InvariantCulture);
 
             bool isStale = entry.MinutesAgo > settings.StaleMinutes;
-
             Color textColor = GetGlucoseColor(entry.Sgv, settings, isStale);
-            FontStyle fontStyle = isStale ? FontStyle.Bold | FontStyle.Strikeout : FontStyle.Bold;
 
-            using var bitmap = new Bitmap(IconSize, IconSize, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(bitmap))
+            int iconSize = GetTrayIconSize();
+            using var bitmap = CreateConfiguredBitmap(iconSize, out Graphics graphics);
+            using (graphics)
             {
-                graphics.Clear(Color.Transparent);
-                graphics.SmoothingMode = SmoothingMode.HighQuality;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-
-                using var brush = new SolidBrush(textColor);
-                using var valueFormat = new StringFormat(StringFormat.GenericTypographic)
-                {
-                    Alignment = StringAlignment.Center,
-                    LineAlignment = StringAlignment.Near,
-                    FormatFlags = StringFormatFlags.NoWrap
-                };
-
-                float fontSize = FindBestFontSize(graphics, text, "Arial", fontStyle, valueFormat, startSize: 22f, minSize: 13f, maxWidth: IconSize);
-                using var valueFont = new Font("Arial", fontSize, fontStyle, GraphicsUnit.Pixel);
-                graphics.DrawString(text, valueFont, brush, new RectangleF(0, -1, IconSize, 20), valueFormat);
+                DrawCenteredVectorText(
+                    graphics,
+                    text,
+                    textColor,
+                    new RectangleF(0f, 0f, DesignSize, 18f),
+                    maxEmSize: 22f,
+                    minEmSize: 11f,
+                    fontStyle: FontStyle.Bold,
+                    strikeout: isStale);
 
                 DrawTrendArrow(graphics, entry.TrendDirection, textColor);
             }
@@ -62,48 +57,122 @@ namespace NightscoutTrayWatcher.Utils
 
         public static Icon CreateStatusIcon(string symbol, Color color)
         {
-            using var bitmap = new Bitmap(IconSize, IconSize, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(bitmap))
+            int iconSize = GetTrayIconSize();
+            using var bitmap = CreateConfiguredBitmap(iconSize, out Graphics graphics);
+            using (graphics)
             {
-                graphics.Clear(Color.Transparent);
-                graphics.SmoothingMode = SmoothingMode.HighQuality;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-
-                using var brush = new SolidBrush(color);
-                using var font = new Font("Arial", 20f, FontStyle.Bold, GraphicsUnit.Pixel);
-                using var format = new StringFormat(StringFormat.GenericTypographic)
-                {
-                    Alignment = StringAlignment.Center,
-                    LineAlignment = StringAlignment.Center
-                };
-                graphics.DrawString(symbol, font, brush, new RectangleF(0, 0, IconSize, IconSize), format);
+                DrawCenteredVectorText(
+                    graphics,
+                    symbol,
+                    color,
+                    new RectangleF(1f, 1f, DesignSize - 2f, DesignSize - 2f),
+                    maxEmSize: 24f,
+                    minEmSize: 12f,
+                    fontStyle: FontStyle.Bold,
+                    strikeout: false);
             }
 
             return BitmapToIcon(bitmap);
         }
 
-        private static float FindBestFontSize(
-            Graphics graphics,
-            string text,
-            string fontFamily,
-            FontStyle fontStyle,
-            StringFormat format,
-            float startSize,
-            float minSize,
-            float maxWidth)
+        private static int GetTrayIconSize()
         {
-            for (float size = startSize; size >= minSize; size -= 0.5f)
+            try
             {
-                using var font = new Font(fontFamily, size, fontStyle, GraphicsUnit.Pixel);
-                SizeF measured = graphics.MeasureString(text, font, int.MaxValue, format);
-                if (measured.Width <= maxWidth)
+                int size = GetSystemMetrics(SmCxSmIcon);
+                if (size >= 16 && size <= 64)
                 {
                     return size;
                 }
             }
+            catch
+            {
+                // Fallback to 32px if GetSystemMetrics is unavailable.
+            }
 
-            return minSize;
+            return (int)DesignSize;
+        }
+
+        private static Bitmap CreateConfiguredBitmap(int iconSize, out Graphics graphics)
+        {
+            var bitmap = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
+            graphics = Graphics.FromImage(bitmap);
+            graphics.Clear(Color.Transparent);
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+            graphics.SmoothingMode = SmoothingMode.HighQuality;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            float scale = iconSize / DesignSize;
+            graphics.ScaleTransform(scale, scale);
+
+            return bitmap;
+        }
+
+        private static void DrawCenteredVectorText(
+            Graphics graphics,
+            string text,
+            Color color,
+            RectangleF targetBounds,
+            float maxEmSize,
+            float minEmSize,
+            FontStyle fontStyle,
+            bool strikeout)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            using var fontFamily = new FontFamily("Segoe UI");
+            using var format = new StringFormat(StringFormat.GenericTypographic)
+            {
+                FormatFlags = StringFormatFlags.NoWrap
+            };
+
+            using var path = new GraphicsPath();
+            float emSize = maxEmSize;
+
+            while (emSize >= minEmSize)
+            {
+                path.Reset();
+                path.AddString(text, fontFamily, (int)fontStyle, emSize, PointF.Empty, format);
+                RectangleF bounds = path.GetBounds();
+                if (bounds.Width <= targetBounds.Width - 1f && bounds.Height <= targetBounds.Height - 1f)
+                {
+                    break;
+                }
+
+                emSize -= 0.5f;
+            }
+
+            RectangleF finalBounds = path.GetBounds();
+            if (finalBounds.Width <= 0f || finalBounds.Height <= 0f)
+            {
+                return;
+            }
+
+            float offsetX = targetBounds.X + ((targetBounds.Width - finalBounds.Width) * 0.5f) - finalBounds.X;
+            float offsetY = targetBounds.Y + ((targetBounds.Height - finalBounds.Height) * 0.5f) - finalBounds.Y;
+
+            using var matrix = new Matrix();
+            matrix.Translate(offsetX, offsetY);
+            path.Transform(matrix);
+
+            using var brush = new SolidBrush(color);
+            graphics.FillPath(brush, path);
+
+            if (strikeout)
+            {
+                RectangleF drawnBounds = path.GetBounds();
+                float midY = drawnBounds.Y + (drawnBounds.Height * 0.5f);
+                using var pen = new Pen(color, 1.8f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round
+                };
+                graphics.DrawLine(pen, drawnBounds.Left - 1f, midY, drawnBounds.Right + 1f, midY);
+            }
         }
 
         private static void DrawTrendArrow(Graphics graphics, TrendDirection direction, Color color)
@@ -134,10 +203,10 @@ namespace NightscoutTrayWatcher.Utils
                     DrawVectorArrow(graphics, new PointF(22f, 19f), new PointF(22f, 31f), color, 2.5f, 6.5f, 8.5f);
                     break;
                 case TrendDirection.NotComputable:
-                    DrawBottomSymbol(graphics, "?", color);
+                    DrawCenteredVectorText(graphics, "?", color, new RectangleF(0f, 18f, DesignSize, 14f), 14f, 10f, FontStyle.Bold, false);
                     break;
                 case TrendDirection.RateOutOfRange:
-                    DrawBottomSymbol(graphics, "!", color);
+                    DrawCenteredVectorText(graphics, "!", color, new RectangleF(0f, 18f, DesignSize, 14f), 14f, 10f, FontStyle.Bold, false);
                     break;
             }
         }
@@ -178,18 +247,6 @@ namespace NightscoutTrayWatcher.Utils
 
             using var brush = new SolidBrush(color);
             graphics.FillPolygon(brush, new[] { end, leftCorner, rightCorner });
-        }
-
-        private static void DrawBottomSymbol(Graphics graphics, string symbol, Color color)
-        {
-            using var brush = new SolidBrush(color);
-            using var font = new Font("Arial", 14f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var format = new StringFormat(StringFormat.GenericTypographic)
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            };
-            graphics.DrawString(symbol, font, brush, new RectangleF(0, 18, IconSize, 14), format);
         }
 
         private static Color GetGlucoseColor(double sgvMgDl, Settings settings, bool isStale)
